@@ -1,0 +1,67 @@
+name: apk
+
+# 🇩🇪 Übersetzen — every push to main: robot test → signed APK → GitHub Release vN (the app and JAMA update from it).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SHERPA_ONNX: "2.0.4"
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: 🤖 Robot (headless browser, fake native bridge)
+        run: |
+          npm i --no-save --silent playwright@1
+          npx playwright install --with-deps chromium > /dev/null
+          node tests/play.test.js
+
+      - name: 🎧 Get sherpa-onnx (offline Whisper) Android library
+        run: |
+          mkdir -p app/libs
+          for n in "sherpa-onnx-${SHERPA_ONNX}.aar" "sherpa-onnx-v${SHERPA_ONNX}.aar"; do
+            if curl -fsSL -o app/libs/sherpa-onnx.aar "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_ONNX}/$n"; then echo "got $n"; break; fi
+          done
+          test -s app/libs/sherpa-onnx.aar || { echo "::error::sherpa-onnx AAR not found for v${SHERPA_ONNX}"; exit 1; }
+          unzip -l app/libs/sherpa-onnx.aar | grep -E "jni/(arm64-v8a|armeabi-v7a)/" | head
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build signed APK
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          set -o pipefail
+          ./gradlew assembleRelease --no-daemon 2>&1 | tee build.log || {
+            { grep -E "^e: |error:|ERROR:|Unresolved reference" build.log | grep -v "^> Task" | head -8
+              grep -A4 "What went wrong" build.log | head -5; } | while IFS= read -r l; do echo "::error::${l:0:900}"; done
+            exit 1
+          }
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/uebersetzen.apk"
+          ls -lh "$GITHUB_WORKSPACE/uebersetzen.apk"
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: Übersetzen 1.0.${{ github.run_number }}
+          body: |
+            🇩🇪 Übersetzen — share a German voice message or screenshot → English / العربية. Runs on the phone.
+            📱 Install from JAMA, or download uebersetzen.apk on the phone.
+            Designed by Muhammad Toffaha
+          files: uebersetzen.apk
+          make_latest: true
