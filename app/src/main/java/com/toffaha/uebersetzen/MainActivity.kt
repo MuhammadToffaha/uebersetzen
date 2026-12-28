@@ -49,6 +49,28 @@ class MainActivity : AppCompatActivity() {
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { u -> if (u != null) handle(u, "image/*") }
     private val pickAudio = registerForActivityResult(ActivityResultContracts.GetContent()) { u -> if (u != null) handle(u, "audio/*") }
 
+    // ---------------- 🇩🇪 screen translation (floating button over other apps) ----------------
+    private var wantScreen = false
+    private val capture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val d = r.data
+        if (r.resultCode == RESULT_OK && d != null) {
+            val i = Intent(this, ScreenService::class.java).putExtra(ScreenService.EXTRA_CODE, r.resultCode).putExtra(ScreenService.EXTRA_DATA, d)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+            js("App.onScreen(true)")
+            moveTaskToBack(true)          // go back to the German app, the 🇩🇪 button is waiting there
+        } else js("App.onScreen(false)")
+    }
+    private fun startScreen() {
+        if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(this)) {
+            wantScreen = true
+            js("App.onInstallMsg(${JSONObject.quote("👉 Erlaube „Über anderen Apps einblenden“ für Übersetzen, dann zurück")})")
+            runCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+            return
+        }
+        val mpm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        capture.launch(mpm.createScreenCaptureIntent())
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,7 +108,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); takeShare(intent) }
-    override fun onResume() { super.onResume(); Prefs.inForeground = true }
+    override fun onResume() {
+        super.onResume(); Prefs.inForeground = true
+        if (wantScreen && (Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(this))) { wantScreen = false; startScreen() }
+        js("App.onScreen(${ScreenService.running})")
+    }
     override fun onPause() { super.onPause(); Prefs.inForeground = false }
     override fun onStop() { super.onStop(); UpdateWorker.now(this) }
     override fun onDestroy() { player?.release(); if (instance === this) instance = null; super.onDestroy() }
@@ -212,6 +238,10 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface fun copy(text: String) = runOnUiThread {
             getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Übersetzen", text))
         }
+
+        @JavascriptInterface fun screenStart() = runOnUiThread { startScreen() }
+        @JavascriptInterface fun screenStop() = runOnUiThread { ScreenService.stop(this@MainActivity) }
+        @JavascriptInterface fun screenOn(): Boolean = ScreenService.running
 
         @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
         @JavascriptInterface fun versionCode(): Int = BuildConfig.VERSION_CODE

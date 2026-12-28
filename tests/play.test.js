@@ -10,11 +10,14 @@ let fails = 0; const ok = (c, m) => { console.log((c ? "  ✓ " : "  ❌ ") + m)
     const prefs = {}; window.calls = [];
     window.Ad = { getPref: (k, d) => (k in prefs ? prefs[k] : d), setPref: (k, v) => { prefs[k] = v; }, ready: () => calls.push("ready"), pick: (k) => calls.push("pick:" + k),
       translateText: (t) => calls.push("tr:" + t), hasModel: (q) => q === "base", downloadModel: (q) => calls.push("dl:" + q), play: () => calls.push("play"),
-      share: (t) => calls.push("share:" + t), copy: (t) => calls.push("copy:" + t), version: () => "1.0.7", versionCode: () => 7, checkUpdate: () => {}, installUpdate: () => {} };
+      share: (t) => calls.push("share:" + t), screenOn: () => false, screenStart: () => calls.push("screen:start"), screenStop: () => calls.push("screen:stop"), copy: (t) => calls.push("copy:" + t), version: () => "1.0.7", versionCode: () => 7, checkUpdate: () => {}, installUpdate: () => {} };
   });
   await p.goto(W); await p.waitForTimeout(200);
   ok(await p.evaluate(() => calls.includes("ready")), "page tells Kotlin it is ready (runs shared item)");
   ok((await p.textContent("#main")).includes("Share it with Übersetzen"), "home explains sharing");
+  await p.click("#scr"); ok(await p.evaluate(() => calls.includes("screen:start")), "start floating button");
+  await p.evaluate(() => App.onScreen(true)); ok((await p.textContent("#scr")).includes("Stop") && (await p.textContent(".scr")).includes("tap the 🇩🇪 button"), "floating button state shown");
+  await p.click("#scr"); ok(await p.evaluate(() => calls.includes("screen:stop")), "stop floating button"); await p.evaluate(() => App.onScreen(false));
   await p.click('[data-pick="image"]'); ok(await p.evaluate(() => calls.includes("pick:image")), "pick screenshot");
 
   // 🎧 shared voice message

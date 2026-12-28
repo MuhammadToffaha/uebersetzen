@@ -8,6 +8,7 @@
   const setPref = (k, v) => { try { N ? N.setPref(k, String(v)) : localStorage.setItem("p_" + k, String(v)); } catch (_) {} };
   function toast(m) { const e = $("#toast"); e.textContent = m; e.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => { e.style.display = "none"; }, 2200); }
 
+  let screenOn = !!(N && N.screenOn && N.screenOn());
   let view = "home", SRC = null, STEP = null, RES = null, ERR = "", playing = false, manual = false;
   const hist = () => { try { return JSON.parse(pref("hist", "[]")) || []; } catch (_) { return []; } };
 
@@ -27,6 +28,10 @@
     return `<div class="how"><div class="em">🎧 📸</div><h2>Share it with Übersetzen</h2><div style="color:var(--ink2)">German voice message or screenshot → English / Arabic</div></div>
       <div class="steps"><div><b>1</b><span>In WhatsApp (or any app) long-press the voice message or screenshot</span></div>
       <div><b>2</b><span>Tap <b style="all:unset;font-weight:700">Share ↗</b></span></div><div><b>3</b><span>Choose <b style="all:unset;font-weight:700">🇩🇪 Übersetzen</b> — done</span></div></div>
+      <div class="card scr${screenOn ? " on" : ""}"><div class="scrt"><span class="scri">📱</span><div style="flex:1"><b>Translate other apps</b><div style="color:var(--ink3);font-size:14px">${screenOn
+        ? "On — open any German app and tap the 🇩🇪 button. Tap again to close. Long-press to stop."
+        : "A 🇩🇪 button floats over every app. Tap it → the German on screen is replaced by your language."}</div></div></div>
+        <button class="btn${screenOn ? " ghost" : ""}" id="scr">${screenOn ? "⏹ Stop floating button" : "🇩🇪 Start floating button"}</button></div>
       <div class="picks"><button data-pick="image">${ic("image")}Screenshot</button><button data-pick="audio">${ic("mic")}Voice / audio</button><button data-pick="text">${ic("type")}Type text</button></div>
       ${h.length ? `<div class="card hist"><h3>${ic("history")}Recent</h3>${h.slice(0, 15).map((x, i) => `<button class="h" data-h="${i}"><small>${x.kind === "audio" ? "🎧" : x.kind === "image" ? "📸" : "✍️"} ${esc(x.at)}</small><span>${esc(x.en || x.ar || "")}</span></button>`).join("")}</div>` : ""}`;
   }
@@ -78,6 +83,7 @@
     },
     onError(j) { ERR = JSON.parse(j).msg || "Error"; STEP = null; view = "work"; render(); },
     onPlay(on) { playing = !!on; render(); },
+    onScreen(on) { if (screenOn === !!on) return; screenOn = !!on; if (view === "home") render(); },
     onUpdate(json) {
       let u = null; try { u = json ? JSON.parse(json) : null; } catch (_) {}
       const cur = N && N.versionCode ? Number(N.versionCode()) : 0;
@@ -95,6 +101,7 @@
     if (t.hasAttribute("data-home")) return goHome();
     if (t.id === "go" || t.id === "retr") { const v = ($("#de") || {}).value || ""; if (!v.trim()) return; SRC = t.id === "go" ? { kind: "text" } : SRC; lastDe = v; RES = null; ERR = ""; view = "work"; STEP = { step: "translate", p: -1 }; render(); if (N) N.translateText(v); return; }
     if (t.id === "play") { N && N.play(); return; }
+    if (t.id === "scr") { if (!N) return toast("Only in the app"); if (screenOn) N.screenStop(); else { toast("Allow screen capture so the app can read the German text"); N.screenStart(); } return; }
     if (t.dataset.copy) { const s = t.dataset.copy === "de" ? (($("#de") || {}).value || RES.de) : RES[t.dataset.copy]; N ? N.copy(s) : navigator.clipboard && navigator.clipboard.writeText(s); toast("Copied ✓"); return; }
     if (t.dataset.share) { const s = RES[t.dataset.share]; N ? N.share(s) : toast(s); return; }
     if (t.dataset.h != null) { const x = hist()[+t.dataset.h]; if (!x) return; RES = Object.assign({}, x); lastDe = x.de; SRC = null; STEP = null; ERR = ""; view = "work"; render(); return; }
